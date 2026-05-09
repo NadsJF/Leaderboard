@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>🚢 Course Maritime - Leaderboard</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap');
 
@@ -291,6 +292,22 @@
     border: 1px solid rgba(255,255,255,0.2);
   }
 
+  .btn-history {
+    background: linear-gradient(135deg, #9C27B0, #BA68C8);
+    color: #fff;
+    width: 100%;
+    margin-top: 6px;
+  }
+
+  .btn-logout {
+    background: rgba(255,255,255,0.05);
+    color: rgba(255,255,255,0.5);
+    width: 100%;
+    margin-top: 6px;
+    border: 1px solid rgba(255,255,255,0.1);
+    font-size: 0.8rem;
+  }
+
   .crew-list {
     margin-top: 12px;
   }
@@ -380,6 +397,117 @@
     text-overflow: ellipsis;
   }
 
+  /* Login overlay */
+  .login-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(10,22,40,0.95);
+    z-index: 150;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    backdrop-filter: blur(10px);
+  }
+
+  .login-box {
+    background: rgba(15,25,50,0.95);
+    border: 1px solid rgba(255,255,255,0.15);
+    border-radius: 20px;
+    padding: 40px;
+    text-align: center;
+    max-width: 360px;
+    width: 90%;
+  }
+
+  .login-box h2 { margin-bottom: 8px; }
+  .login-box p { opacity: 0.6; margin-bottom: 20px; font-size: 0.9rem; }
+
+  .login-box input {
+    width: 100%;
+    padding: 12px 16px;
+    border-radius: 12px;
+    border: 1px solid rgba(255,255,255,0.2);
+    background: rgba(255,255,255,0.1);
+    color: #fff;
+    font-family: 'Fredoka', sans-serif;
+    font-size: 1rem;
+    margin-bottom: 12px;
+    text-align: center;
+  }
+
+  .login-box .btn {
+    width: 100%;
+    padding: 12px;
+    font-size: 1rem;
+  }
+
+  .login-error {
+    color: #ef5350;
+    font-size: 0.85rem;
+    margin-bottom: 10px;
+    display: none;
+  }
+
+  /* History modal */
+  .history-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(10,22,40,0.9);
+    z-index: 150;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    backdrop-filter: blur(10px);
+  }
+
+  .history-overlay.open { display: flex; }
+
+  .history-box {
+    background: rgba(15,25,50,0.98);
+    border: 1px solid rgba(255,255,255,0.15);
+    border-radius: 20px;
+    padding: 30px;
+    max-width: 500px;
+    width: 90%;
+    max-height: 80vh;
+    overflow-y: auto;
+  }
+
+  .history-box h3 { margin-bottom: 16px; }
+
+  .history-week {
+    background: rgba(255,255,255,0.05);
+    border-radius: 12px;
+    padding: 14px;
+    margin-bottom: 12px;
+  }
+
+  .history-week-title {
+    font-weight: 700;
+    margin-bottom: 8px;
+    font-size: 0.95rem;
+  }
+
+  .history-sailor {
+    display: flex;
+    justify-content: space-between;
+    padding: 4px 0;
+    font-size: 0.85rem;
+    opacity: 0.8;
+  }
+
+  .history-close {
+    margin-top: 16px;
+    width: 100%;
+  }
+
+  .loading-state {
+    text-align: center;
+    padding: 60px 20px;
+    opacity: 0.6;
+    position: relative; z-index: 1;
+  }
+
   @media (max-width: 600px) {
     header h1 { font-size: 1.6rem; }
     .sailor-info { width: 90px; }
@@ -401,7 +529,9 @@
 </header>
 <div class="week-info" id="weekInfo"></div>
 
-<div class="ocean" id="ocean"></div>
+<div class="ocean" id="ocean">
+  <div class="loading-state">Chargement...</div>
+</div>
 
 <div class="toast" id="toast"></div>
 
@@ -449,42 +579,75 @@
   </div>
 
   <button class="btn btn-reset" onclick="resetWeek()">🔄 Nouvelle semaine</button>
+  <button class="btn btn-history" onclick="showHistory()">📜 Historique des semaines</button>
+  <button class="btn btn-logout" onclick="logout()">🔒 Déconnexion</button>
+</div>
+
+<!-- Login overlay -->
+<div class="login-overlay" id="loginOverlay" style="display:none">
+  <div class="login-box">
+    <h2>⚓ Accès Capitaine</h2>
+    <p>Entrez le mot de passe pour gérer la course</p>
+    <div class="login-error" id="loginError">Mot de passe invalide</div>
+    <input type="password" id="loginPassword" placeholder="Mot de passe">
+    <button class="btn btn-points" onclick="tryLogin()">Entrer</button>
+  </div>
+</div>
+
+<!-- History overlay -->
+<div class="history-overlay" id="historyOverlay">
+  <div class="history-box">
+    <h3>📜 Historique des semaines</h3>
+    <div id="historyContent"></div>
+    <button class="btn btn-reset history-close" onclick="closeHistory()">Fermer</button>
+  </div>
 </div>
 
 <script>
+const SUPABASE_URL = 'https://iynonvjjfkfgdlntpoei.supabase.co';
+const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Iml5bm9udmpqZmtmZ2RsbnRwb2VpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzgyNjE5OTAsImV4cCI6MjA5MzgzNzk5MH0.Zo9hgosT5mrk0zT03iNDBHyyqiap1KQSZpAqlX1tQog';
+
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON);
+
 const SHIPS = ['🚢','⛴️','🛳️','🚤','⛵','🛥️','🚀','🛸'];
 const RANK_ICONS = ['🥇','🥈','🥉'];
 
-let state = loadState();
+let sailors = [];
+let goal = 50;
+let weekStart = '';
+let adminPwd = sessionStorage.getItem('admin_pwd') || '';
 
-function defaultState() {
-  return {
-    sailors: [],
-    goal: 50,
-    weekStart: getMonday(new Date()).toISOString()
-  };
+// --- Supabase data loading ---
+
+async function loadData() {
+  const [sailorsRes, settingsRes] = await Promise.all([
+    sb.from('sailors').select('*').order('points', { ascending: false }),
+    sb.from('settings').select('*')
+  ]);
+  sailors = sailorsRes.data || [];
+  const settings = {};
+  (settingsRes.data || []).forEach(s => settings[s.key] = s.value);
+  goal = parseInt(settings.goal) || 50;
+  weekStart = settings.week_start || '';
+  render();
 }
 
-function getMonday(d) {
-  const date = new Date(d);
-  const day = date.getDay();
-  const diff = date.getDate() - day + (day === 0 ? -6 : 1);
-  date.setDate(diff);
-  date.setHours(0,0,0,0);
-  return date;
+// --- Admin RPC calls ---
+
+async function rpc(fn, params) {
+  const { data, error } = await sb.rpc(fn, { pwd: adminPwd, ...params });
+  if (error) {
+    showToast('Erreur: ' + error.message);
+    return null;
+  }
+  if (data && data.error) {
+    showToast(data.error);
+    return null;
+  }
+  return data;
 }
 
-function loadState() {
-  try {
-    const saved = localStorage.getItem('maritime-leaderboard');
-    if (saved) return JSON.parse(saved);
-  } catch(e) {}
-  return defaultState();
-}
-
-function saveState() {
-  localStorage.setItem('maritime-leaderboard', JSON.stringify(state));
-}
+// --- UI ---
 
 function showToast(msg) {
   const t = document.getElementById('toast');
@@ -498,22 +661,23 @@ function render() {
   renderOcean();
   renderCrewList();
   renderSailorSelect();
-  document.getElementById('goalInput').value = state.goal;
+  document.getElementById('goalInput').value = goal;
 }
 
 function renderWeekInfo() {
-  const start = new Date(state.weekStart);
+  if (!weekStart) return;
+  const start = new Date(weekStart + 'T00:00:00');
   const end = new Date(start);
   end.setDate(end.getDate() + 4);
   const opts = { day: 'numeric', month: 'short' };
   document.getElementById('weekInfo').textContent =
-    `Semaine du ${start.toLocaleDateString('fr-CA', opts)} au ${end.toLocaleDateString('fr-CA', opts)} — Objectif: ${state.goal} pts`;
+    `Semaine du ${start.toLocaleDateString('fr-CA', opts)} au ${end.toLocaleDateString('fr-CA', opts)} — Objectif: ${goal} pts`;
 }
 
 function renderOcean() {
   const ocean = document.getElementById('ocean');
 
-  if (state.sailors.length === 0) {
+  if (sailors.length === 0) {
     ocean.innerHTML = `
       <div class="empty-state">
         <div class="big-ship">🚢</div>
@@ -522,14 +686,15 @@ function renderOcean() {
     return;
   }
 
-  const sorted = [...state.sailors].sort((a,b) => b.points - a.points);
+  const sorted = [...sailors].sort((a,b) => b.points - a.points);
 
   ocean.innerHTML = sorted.map((sailor, i) => {
-    const pct = Math.min(sailor.points / state.goal, 1);
+    const pct = Math.min(sailor.points / goal, 1);
     const leftPct = pct * 75;
-    const isWinner = sailor.points >= state.goal;
+    const isWinner = sailor.points >= goal;
     const rank = i < 3 ? RANK_ICONS[i] : `${i+1}`;
-    const lastLog = sailor.log && sailor.log.length > 0 ? sailor.log[sailor.log.length - 1] : '';
+    const log = sailor.log || [];
+    const lastLog = log.length > 0 ? log[log.length - 1] : '';
 
     return `
       <div class="lane">
@@ -539,7 +704,7 @@ function renderOcean() {
         <div class="rank">${rank}</div>
         <div class="sailor-info">
           <div class="sailor-name">${escHtml(sailor.name)}</div>
-          <div class="sailor-points">${sailor.points} / ${state.goal} pts</div>
+          <div class="sailor-points">${sailor.points} / ${goal} pts</div>
           ${lastLog ? `<div class="point-log">${escHtml(lastLog)}</div>` : ''}
         </div>
         <div class="track">
@@ -555,22 +720,22 @@ function renderOcean() {
 
 function renderCrewList() {
   const list = document.getElementById('crewList');
-  if (state.sailors.length === 0) {
+  if (sailors.length === 0) {
     list.innerHTML = '<div style="opacity:0.5;font-size:0.85rem">Aucun matelot</div>';
     return;
   }
-  list.innerHTML = state.sailors.map((s, i) => `
+  list.innerHTML = sailors.map(s => `
     <div class="crew-item">
       <span>${s.ship} ${escHtml(s.name)} (${s.points} pts)</span>
-      <button class="btn btn-danger" onclick="removeSailor(${i})">✕</button>
+      <button class="btn btn-danger" onclick="removeSailor(${s.id})">✕</button>
     </div>
   `).join('');
 }
 
 function renderSailorSelect() {
   const sel = document.getElementById('pointsSailor');
-  sel.innerHTML = state.sailors.map((s, i) =>
-    `<option value="${i}">${s.ship} ${escHtml(s.name)}</option>`
+  sel.innerHTML = sailors.map(s =>
+    `<option value="${s.id}">${s.ship} ${escHtml(s.name)}</option>`
   ).join('');
 }
 
@@ -591,73 +756,144 @@ function getSelectedShip() {
   return sel ? sel.dataset.ship : SHIPS[0];
 }
 
-function addSailor() {
+// --- Admin actions ---
+
+async function addSailor() {
+  if (!adminPwd) return promptLogin();
   const nameInput = document.getElementById('newName');
   const name = nameInput.value.trim();
   if (!name) return showToast('Entrez un nom !');
-  if (state.sailors.some(s => s.name.toLowerCase() === name.toLowerCase())) {
-    return showToast('Ce matelot est déjà à bord !');
+
+  const result = await rpc('admin_add_sailor', { sailor_name: name, sailor_ship: getSelectedShip() });
+  if (result) {
+    nameInput.value = '';
+    await loadData();
+    showToast(`${name} embarque ! 🎉`);
   }
-
-  state.sailors.push({ name, ship: getSelectedShip(), points: 0, log: [] });
-  saveState();
-  nameInput.value = '';
-  render();
-  showToast(`${name} embarque ! 🎉`);
 }
 
-function removeSailor(idx) {
-  const name = state.sailors[idx].name;
-  state.sailors.splice(idx, 1);
-  saveState();
-  render();
-  showToast(`${name} a quitté le navire 👋`);
+async function removeSailor(id) {
+  if (!adminPwd) return promptLogin();
+  const sailor = sailors.find(s => s.id === id);
+  const result = await rpc('admin_remove_sailor', { sid: id });
+  if (result) {
+    await loadData();
+    showToast(`${sailor ? sailor.name : 'Matelot'} a quitté le navire 👋`);
+  }
 }
 
-function addPoints() {
+async function addPoints() {
+  if (!adminPwd) return promptLogin();
   const sel = document.getElementById('pointsSailor');
-  const idx = parseInt(sel.value);
-  if (isNaN(idx) || !state.sailors[idx]) return showToast('Sélectionnez un matelot');
+  const id = parseInt(sel.value);
+  if (isNaN(id)) return showToast('Sélectionnez un matelot');
 
   const amount = parseInt(document.getElementById('pointsAmount').value) || 1;
   const reason = document.getElementById('pointsReason').value.trim();
 
-  const sailor = state.sailors[idx];
-  const wasBelowGoal = sailor.points < state.goal;
-  sailor.points += amount;
+  const sailor = sailors.find(s => s.id === id);
+  const wasBelowGoal = sailor && sailor.points < goal;
 
-  const logEntry = reason ? `+${amount} — ${reason}` : `+${amount}`;
-  if (!sailor.log) sailor.log = [];
-  sailor.log.push(logEntry);
-  if (sailor.log.length > 10) sailor.log.shift();
-
-  saveState();
-  document.getElementById('pointsReason').value = '';
-  render();
-
-  if (wasBelowGoal && sailor.points >= state.goal) {
-    showToast(`🎉 ${sailor.name} a atteint le port ! Champion ! 🏆`);
-  } else {
-    showToast(`${sailor.ship} ${sailor.name} +${amount} pts !`);
+  const result = await rpc('admin_add_points', { sid: id, amount, reason });
+  if (result) {
+    document.getElementById('pointsReason').value = '';
+    await loadData();
+    if (wasBelowGoal && sailor && (sailor.points + amount) >= goal) {
+      showToast(`🎉 ${sailor.name} a atteint le port ! Champion ! 🏆`);
+    } else {
+      showToast(`${sailor ? sailor.ship : ''} ${sailor ? sailor.name : ''} +${amount} pts !`);
+    }
   }
 }
 
-function updateGoal() {
+async function updateGoal() {
+  if (!adminPwd) return promptLogin();
   const val = parseInt(document.getElementById('goalInput').value);
   if (val && val > 0) {
-    state.goal = val;
-    saveState();
-    render();
+    const result = await rpc('admin_update_goal', { new_goal: val });
+    if (result) await loadData();
   }
 }
 
-function resetWeek() {
+async function resetWeek() {
+  if (!adminPwd) return promptLogin();
   if (!confirm('Remettre tous les compteurs à zéro pour une nouvelle semaine ?')) return;
-  state.sailors.forEach(s => { s.points = 0; s.log = []; });
-  state.weekStart = getMonday(new Date()).toISOString();
-  saveState();
-  render();
-  showToast('Nouvelle semaine, nouvelle course ! 🌊');
+  const result = await rpc('admin_reset_week', {});
+  if (result) {
+    await loadData();
+    showToast('Nouvelle semaine, nouvelle course ! 🌊');
+  }
+}
+
+// --- History ---
+
+async function showHistory() {
+  const { data } = await sb.from('week_history').select('*').order('week_start', { ascending: false });
+  const container = document.getElementById('historyContent');
+
+  if (!data || data.length === 0) {
+    container.innerHTML = '<p style="opacity:0.5;text-align:center">Aucun historique pour le moment</p>';
+  } else {
+    container.innerHTML = data.map(week => {
+      const start = new Date(week.week_start + 'T00:00:00');
+      const end = new Date(start);
+      end.setDate(end.getDate() + 4);
+      const opts = { day: 'numeric', month: 'short' };
+      const snapshot = week.snapshot || [];
+      const sorted = [...snapshot].sort((a,b) => b.points - a.points);
+
+      return `
+        <div class="history-week">
+          <div class="history-week-title">
+            Semaine du ${start.toLocaleDateString('fr-CA', opts)} au ${end.toLocaleDateString('fr-CA', opts)} — Objectif: ${week.goal} pts
+          </div>
+          ${sorted.map((s, i) => `
+            <div class="history-sailor">
+              <span>${i < 3 ? RANK_ICONS[i] : (i+1)+'.'} ${s.ship} ${escHtml(s.name)}</span>
+              <span>${s.points} pts</span>
+            </div>
+          `).join('')}
+        </div>`;
+    }).join('');
+  }
+
+  document.getElementById('historyOverlay').classList.add('open');
+}
+
+function closeHistory() {
+  document.getElementById('historyOverlay').classList.remove('open');
+}
+
+// --- Login ---
+
+function promptLogin() {
+  document.getElementById('loginOverlay').style.display = 'flex';
+  document.getElementById('loginPassword').focus();
+}
+
+async function tryLogin() {
+  const pwd = document.getElementById('loginPassword').value;
+  const { data } = await sb.rpc('verify_admin', { pwd });
+
+  if (!data || !data.valid) {
+    document.getElementById('loginError').style.display = 'block';
+    return;
+  }
+
+  adminPwd = pwd;
+  sessionStorage.setItem('admin_pwd', pwd);
+  document.getElementById('loginOverlay').style.display = 'none';
+  document.getElementById('loginPassword').value = '';
+  document.getElementById('loginError').style.display = 'none';
+  await loadData();
+  showToast('Bienvenue Capitaine ! ⚓');
+}
+
+function logout() {
+  adminPwd = '';
+  sessionStorage.removeItem('admin_pwd');
+  document.getElementById('adminPanel').classList.remove('open');
+  showToast('Déconnecté 🔒');
 }
 
 function escHtml(str) {
@@ -666,12 +902,16 @@ function escHtml(str) {
   return div.innerHTML;
 }
 
-// Admin panel toggle
+// --- Admin panel toggle ---
+
 document.getElementById('adminToggle').addEventListener('click', () => {
-  document.getElementById('adminPanel').classList.toggle('open');
+  if (!adminPwd) {
+    promptLogin();
+  } else {
+    document.getElementById('adminPanel').classList.toggle('open');
+  }
 });
 
-// Close admin on outside click
 document.addEventListener('click', (e) => {
   const panel = document.getElementById('adminPanel');
   const toggle = document.getElementById('adminToggle');
@@ -680,23 +920,22 @@ document.addEventListener('click', (e) => {
   }
 });
 
-// Enter key support
 document.getElementById('newName').addEventListener('keydown', e => {
   if (e.key === 'Enter') addSailor();
 });
 document.getElementById('pointsReason').addEventListener('keydown', e => {
   if (e.key === 'Enter') addPoints();
 });
+document.getElementById('loginPassword').addEventListener('keydown', e => {
+  if (e.key === 'Enter') tryLogin();
+});
 
-// URL param for read-only view
-const params = new URLSearchParams(window.location.search);
-if (params.get('view') === 'crew') {
-  document.getElementById('adminToggle').style.display = 'none';
-}
+// --- Auto-refresh every 30s for spectators ---
+setInterval(loadData, 30000);
 
-// Init
+// --- Init ---
 renderShipSelect();
-render();
+loadData();
 </script>
 </body>
 </html>
